@@ -29,8 +29,19 @@ export default function DepartmentsIndex({ auth, departments }) {
             confirmButtonText: 'Yes, delete it!'
         }).then((result) => {
             if (result.isConfirmed) {
-                router.delete(route('departments.destroy', id));
-                Swal.fire('Deleted!', 'Department removed.', 'success');
+                // GAMITIN ANG ROUTER DELETE NA MAY OPTIONS
+                router.delete(route('departments.destroy', id), {
+                    onSuccess: () => {
+                        // Kapag successful ang delete sa Database
+                        Swal.fire('Deleted!', 'Department removed.', 'success');
+                    },
+                    onError: (errors) => {
+                        // Kapag hinarang ng Controller (Step 1)
+                        // Kukunin natin yung error message galing sa server
+                        const msg = errors.error || 'Cannot delete department.';
+                        Swal.fire('Error!', msg, 'error');
+                    }
+                });
             }
         });
     };

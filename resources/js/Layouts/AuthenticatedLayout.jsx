@@ -42,12 +42,14 @@ export default function AuthenticatedLayout({ header, children }) {
                                     📂 201 Files
                                 </NavLink>
 
+                                <NavLink href={route('employees.index')} active={route().current('employees.*')}>
+    Government Employees
+</NavLink>
+
                                 {/* 4. ADMIN LINKS (Admin Only) */}
                                 {user.role === 'admin' && (
                                     <>
-                                        <NavLink href={route('employees.index')} active={route().current('employees.*')}>
-    Employees
-</NavLink>
+                                        
                                         <NavLink href={route('logs')} active={route().current('logs')}>
                                             Audit Logs
                                         </NavLink>
@@ -118,12 +120,14 @@ export default function AuthenticatedLayout({ header, children }) {
                             📂 201 Files
                         </ResponsiveNavLink>
 
+                        <ResponsiveNavLink href={route('employees.index')} active={route().current('employees.*')}>
+    Government Employees
+</ResponsiveNavLink>
+
                         {/* 2. Admin Links (Mobile) */}
                         {user.role === 'admin' && (
                             <>
-                                <ResponsiveNavLink href={route('employees.index')} active={route().current('employees.*')}>
-    Employees
-</ResponsiveNavLink>
+                                
                                 <ResponsiveNavLink href={route('logs')} active={route().current('logs')}>
                                     Audit Logs
                                 </ResponsiveNavLink>

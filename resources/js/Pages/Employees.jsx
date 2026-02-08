@@ -154,7 +154,14 @@ export default function Employees({ auth, employees = [], departments = [] }) {
                         <form onSubmit={handleSubmit} className="p-6 space-y-4">
                             <div>
                                 <label className="block text-sm font-medium">ID Number</label>
-                                <input type="text" required disabled={isEditing} className={`w-full rounded-lg border-gray-300 ${isEditing ? 'bg-gray-100 text-gray-500' : ''}`} value={data.employee_id_number} onChange={e => setData('employee_id_number', e.target.value)} />
+                                <input 
+    type="text" 
+    required
+    placeholder="e.g. EMP-2026-001"
+    className="w-full p-2 border border-gray-300 rounded-md shadow-sm text-sm" // Simpleng class na lang
+    value={data.employee_id_number}
+    onChange={e => setData('employee_id_number', e.target.value)}
+/>
                                 {errors.employee_id_number && <p className="text-red-500 text-xs">{errors.employee_id_number}</p>}
                             </div>
                             <div className="grid grid-cols-2 gap-4">

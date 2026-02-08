@@ -66,24 +66,31 @@ class EmployeeController extends Controller
         $employee = Employee::findOrFail($id);
 
         $validated = $request->validate([
+            // ALLOW ID UPDATE:
+            // Check kung unique, PERO i-ignore ang sarili niyang ID (para di mag-error na taken na)
+            'employee_id_number' => 'required|string|max:255|unique:employees,employee_id_number,' . $id,
+            
             'first_name' => 'required|string|max:255',
             'last_name' => 'required|string|max:255',
             'department' => 'required|string|max:255',
-            // Note: Hindi natin nire-require baguhin ang ID number
         ]);
 
+        // Kunin ang dating department para sa logs
+        $oldDept = $employee->department;
+
+        // Update lahat (kasama na ang ID number)
         $employee->update($validated);
 
         if (Auth::check()) {
             ActivityLog::create([
                 'user_id' => Auth::id(),
                 'action' => 'UPDATE EMPLOYEE',
-                'details' => "Updated: {$employee->last_name}",
+                'details' => "Updated Employee {$employee->last_name}. ID/Info changed.",
                 'ip_address' => $request->ip()
             ]);
         }
 
-        return redirect()->back()->with('success', 'Employee updated!');
+        return redirect()->back()->with('success', 'Employee updated successfully!');
     }
 
     // 5. DESTROY (DELETE)
