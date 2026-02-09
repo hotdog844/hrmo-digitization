@@ -16,7 +16,8 @@ class Employee extends Model
         'last_name',
         'middle_name',
         'suffix',
-        'department'
+        'department',
+        'status', 
     ];
 
     public function documents()

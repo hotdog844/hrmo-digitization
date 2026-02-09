@@ -73,6 +73,7 @@ class EmployeeController extends Controller
             'first_name' => 'required|string|max:255',
             'last_name' => 'required|string|max:255',
             'department' => 'required|string|max:255',
+            'status' => 'nullable|string|in:active,archived',
         ]);
 
         // Kunin ang dating department para sa logs
@@ -114,12 +115,16 @@ class EmployeeController extends Controller
     // 6. LIBRARY (201 FILES TAB)
     public function library(Request $request)
     {
-        $query = Employee::query();
+        // Start Query
+        // IMPORTANT: Added 'withCount' para mabilang ang documents
+        $query = Employee::withCount('documents'); 
 
+        // Filter by Department
         if ($request->filled('department')) {
             $query->where('department', $request->department);
         }
 
+        // Filter by Search (Name/ID)
         if ($request->filled('search')) {
             $term = $request->search;
             $query->where(function($q) use ($term) {
@@ -130,8 +135,13 @@ class EmployeeController extends Controller
         }
 
         return Inertia::render('Library', [
+            // Kunin ang result (with documents_count)
             'employees' => $query->orderBy('last_name')->get(),
-            'departments' => Department::orderBy('name', 'asc')->get(), // Objects
+            
+            // Pass departments list for dropdown
+            'departments' => Department::orderBy('name', 'asc')->get(),
+            
+            // Keep filter state
             'filters' => $request->only(['search', 'department'])
         ]);
     }
@@ -141,13 +151,18 @@ class EmployeeController extends Controller
     {
         $employee = Employee::with(['documents.documentType'])->findOrFail($id);
         
+        // --- ITO ANG MISSING KANINA KAYA NAG-WHITE SCREEN ---
+        // Kinukuha natin ang listahan ng categories para sa Upload Modal
+        $documentTypes = \App\Models\DocumentType::orderBy('name')->get();
+
         $groupedDocuments = $employee->documents->groupBy(function($item) {
             return $item->documentType ? $item->documentType->name : 'Uncategorized';
         });
 
         return Inertia::render('EmployeeProfile', [
             'employee' => $employee,
-            'groupedDocuments' => $groupedDocuments
+            'groupedDocuments' => $groupedDocuments,
+            'documentTypes' => $documentTypes, // <--- DAPAT NANDITO ITO
         ]);
     }
 }

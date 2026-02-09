@@ -54,7 +54,7 @@ export default function AuthenticatedLayout({ header, children }) {
                                             Audit Logs
                                         </NavLink>
                                         <NavLink href={route('users.index')} active={route().current('users.*')}>
-                                            Users
+                                            Staff Management
                                         </NavLink>
                                         <NavLink href={route('departments.index')} active={route().current('departments.*')}>
             Departments

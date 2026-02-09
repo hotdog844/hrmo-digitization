@@ -11,6 +11,7 @@ use App\Http\Controllers\EmployeeController;
 use App\Http\Controllers\DocumentController;
 use App\Http\Controllers\UserController;
 use App\Http\Controllers\DepartmentController;
+use App\Http\Controllers\DigitizationController;
 
 // --- IMPORT NATIN YUNG GINAWA MONG MIDDLEWARE (STEP 1) ---
 use App\Http\Middleware\AdminMiddleware;
@@ -36,26 +37,35 @@ Route::middleware(['auth', 'verified'])->group(function () {
     // 1. DASHBOARD
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
 
-    // 2. DIGITIZATION (Scanner)
-    Route::get('/digitization', function () {
-        return Inertia::render('Digitization');
-    })->name('digitization');
+    // 2. DIGITIZATION (Scanner View) - TAMA NA ITO
+    Route::get('/digitization', [DigitizationController::class, 'index'])->name('digitization');
 
-    // 3. EMPLOYEES (Encoding allowed for Staff)
+    // 3. EMPLOYEES
     Route::resource('employees', EmployeeController::class);
 
-    // 4. LIBRARY (Viewing)
+    // 4. LIBRARY
     Route::get('/library', [EmployeeController::class, 'library'])->name('library');
     Route::get('/201-files/{id}', [EmployeeController::class, 'showProfile'])->name('employee.profile');
     
-    // 5. DOCUMENTS (Upload & Delete)
-    Route::post('/upload', [DocumentController::class, 'upload'])->name('documents.upload');
+    // 5. DOCUMENTS (ITO ANG BABAGUHIN NATIN)
+    // Dati: Route::post('/upload', ...
+    // Bago: Gawin nating '/documents' at gamitin ang 'store' function para match sa Controller
+    Route::post('/documents', [DocumentController::class, 'store'])->name('documents.store');
+    
+    // Delete Route
     Route::delete('/document/{id}', [DocumentController::class, 'destroy'])->name('document.delete');
+
+    // DOWNLOAD ALL
+    Route::get('/employees/{id}/download-all', [DocumentController::class, 'downloadAll'])->name('documents.downloadAll');
+
+    // VIEW DOCUMENT
+    Route::get('/document/{id}/view', [DocumentController::class, 'view'])->name('document.view');
 
     // 6. PROFILE SETTINGS
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
     Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
     Route::delete('/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
+
 });
 
 

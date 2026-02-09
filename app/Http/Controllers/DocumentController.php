@@ -83,25 +83,40 @@ class DocumentController extends Controller
         return response()->json($documents);
     }
 
-    // 4. VIEW: Smart View Logic
-    public function viewDocument($id)
+    // --- SINGLE & SMART VIEW FUNCTION ---
+    public function view($id)
     {
-        $document = Document::findOrFail($id);
+        $document = \App\Models\Document::findOrFail($id);
         
-        // Check Path 1: Standard Storage
-        $path = storage_path("app/{$document->file_path}");
+        // Ito ang path na naka-save sa database (Ex: "private_docs/1/photo.jpg")
+        $dbPath = $document->file_path;
 
-        // Check Path 2: Laravel 11 Private Folder (Fallback)
-        if (!file_exists($path)) {
-            $path = storage_path("app/private/{$document->file_path}");
+        // LISTAHAN NG MGA LUGAR KUNG SAAN TAYO MAGHAHANAP
+        // Susubukan natin isa-isa para sure ball.
+        $possiblePaths = [
+            // Option 1: Standard Private (Laravel 11 Default)
+            storage_path('app/private/' . $dbPath), 
+            
+            // Option 2: Direct App Folder (Old Laravel style)
+            storage_path('app/' . $dbPath), 
+            
+            // Option 3: Public Folder (Baka napunta dito)
+            storage_path('app/public/' . $dbPath),
+        ];
+
+        // --- THE HUNT BEGINS ---
+        foreach ($possiblePaths as $path) {
+            // Pag nahanap na, i-return agad!
+            if (file_exists($path)) {
+                return response()->file($path);
+            }
         }
 
-        // Final Check
-        if (!file_exists($path)) {
-            abort(404, "File not found inside storage system.");
-        }
-
-        return response()->file($path);
+        // --- PAG WALANG NAHANAP SA LAHAT ---
+        // Mag-log tayo para makita mo sa laravel.log kung ano ang mga triny niyang paths
+        \Log::error("File missing in DB ID: {$id}. Tried paths: " . implode(', ', $possiblePaths));
+        
+        abort(404, "File not found. Please check storage logs.");
     }
 
     // 5. DELETE: Ang Tagalinis
@@ -134,27 +149,133 @@ class DocumentController extends Controller
 
     public function destroy($id)
     {
-        $document = Document::findOrFail($id);
+        // 1. Hanapin ang document
+        $document = \App\Models\Document::findOrFail($id);
 
-        // 1. Burahin ang file sa Folder/Storage
-        // Check kung nag-e-exist para iwas error
-        if ($document->file_path) {
-            // Kailangan tanggalin ang '/storage/' sa path kung meron man
-            $relativePath = str_replace('/storage/', '', $document->file_path);
-            Storage::disk('public')->delete($relativePath);
+        // --- NEW: LOG THE ACTION (BAGO I-DELETE) ---
+        // Importante: Gawin ito bago ang $document->delete() para makuha pa natin details
+        if (auth()->check()) {
+            \App\Models\ActivityLog::create([
+                'user_id' => auth()->id(),
+                'action' => 'DELETE FILE', // O kaya "UNDO UPLOAD"
+                'details' => "Deleted document ID: {$id} for Employee #{$document->employee_id}. Path: {$document->file_path}",
+                'ip_address' => request()->ip()
+            ]);
+        }
+        // ---------------------------------------------
+
+        // 2. Burahin ang Physical File
+        $filePath = storage_path('app/' . $document->file_path);
+        
+        // Smart Delete Logic (Check various paths just in case)
+        if (!file_exists($filePath)) {
+            // Try private path fallback
+            $filePath = storage_path('app/private/' . $document->file_path);
         }
 
-        // 2. Record sa Audit Log (BAGO BURAHIN)
-        ActivityLog::create([
-            'user_id' => auth()->id(),
-            'action' => 'DELETE DOCUMENT',
-            'details' => 'Deleted file: ' . basename($document->file_path) . ' from Employee ID: ' . $document->employee_id,
-            'ip_address' => request()->ip(),
-        ]);
+        if (file_exists($filePath)) {
+            try {
+                unlink($filePath);
+            } catch (\Exception $e) {
+                \Log::error("Failed to delete physical file: " . $filePath);
+            }
+        }
 
         // 3. Burahin sa Database
         $document->delete();
 
-        return redirect()->back();
+        return redirect()->back()->with('success', 'Document deleted successfully.');
+    }
+
+    // --- NEW: BULK DOWNLOAD FUNCTION ---
+    public function downloadAll($employeeId)
+    {
+        $employee = \App\Models\Employee::findOrFail($employeeId);
+        $documents = $employee->documents;
+
+        if ($documents->isEmpty()) {
+            return redirect()->back()->withErrors(['error' => 'No documents found.']);
+        }
+
+        // 1. Setup ZIP Filename
+        $zipFileName = strtoupper($employee->last_name . '_' . $employee->first_name) . '_201FILES.zip';
+        // Save muna sa public folder para madownload
+        $zipPath = storage_path('app/public/' . $zipFileName);
+
+        $zip = new \ZipArchive;
+        
+        if ($zip->open($zipPath, \ZipArchive::CREATE | \ZipArchive::OVERWRITE) === TRUE) {
+            
+            $filesAdded = 0;
+
+            foreach ($documents as $doc) {
+                // --- ANG FIX ---
+                // Dati: storage_path('app/private/private_docs/' . basename($doc->file_path)) -> MALI (Nawawala folder)
+                // Ngayon: Kukunin natin ang BUONG path galing sa database at idudugtong sa 'app/private/'
+                
+                // Result: "C:\...\storage\app\private\private_docs\test-002\image.jpg"
+                $fullPath = storage_path('app/private/' . $doc->file_path);
+                
+                if (file_exists($fullPath)) {
+                    // Idagdag sa ZIP. Gamitin ang basename para flat lang sa loob ng zip (walang folder structure)
+                    $zip->addFile($fullPath, basename($fullPath));
+                    $filesAdded++;
+                }
+            }
+            
+            $zip->close();
+
+            // Check kung may laman
+            if ($filesAdded === 0) {
+                 return redirect()->back()->withErrors([
+                    'error' => 'Files missing. System looked at: ' . storage_path('app/private/private_docs/...')
+                ]);
+            }
+        } else {
+            return redirect()->back()->withErrors(['error' => 'Could not create Zip Archive.']);
+        }
+
+        // 3. Download & Delete
+        if (file_exists($zipPath)) {
+            return response()->download($zipPath)->deleteFileAfterSend(true);
+        }
+        
+        return redirect()->back()->withErrors(['error' => 'Zip creation failed.']);
+    }
+
+    public function store(Request $request)
+    {
+        // 1. Validate inputs
+        $request->validate([
+            'employee_id' => 'required|exists:employees,id',
+            'document_type_id' => 'required|exists:document_types,id',
+            'file' => 'required|file|mimes:jpg,jpeg,png,pdf,docx|max:10240', // Max 10MB
+            'remarks' => 'nullable|string|max:255',
+        ]);
+
+        // 2. Handle File Upload
+        if ($request->hasFile('file')) {
+            $file = $request->file('file');
+            
+            // Generate filename: Date-Type-OrigName
+            // Ex: 2023-10-25_Appointment_resume.pdf
+            $filename = date('Y-m-d') . '_' . time() . '_' . $file->getClientOriginalName();
+            
+            // Save to 'private_docs' folder inside storage/app/private
+            // Note: Gamitin natin ang private path para secure
+            $path = $file->storeAs('private_docs/' . $request->employee_id, $filename, 'local'); // 'local' disk usually points to storage/app
+
+            // 3. Save to Database
+            \App\Models\Document::create([
+                'employee_id' => $request->employee_id,
+                'document_type_id' => $request->document_type_id,
+                'file_path' => $path, // Save the path e.g., "private_docs/1/file.jpg"
+                'remarks' => $request->remarks,
+            ]);
+
+            return redirect()->back()->with('success', 'Document uploaded successfully!');
+        }
+
+        return redirect()->back()->with('error', 'File upload failed.');
     }
 }

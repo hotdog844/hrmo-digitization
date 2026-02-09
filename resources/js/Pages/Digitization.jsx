@@ -1,12 +1,14 @@
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
-import { Head } from '@inertiajs/react';
+import { Head, router } from '@inertiajs/react'; // Ensure router is imported
 import React, { useState, useEffect, useRef } from 'react';
 import axios from 'axios';
 import Swal from 'sweetalert2';
 import { TransformWrapper, TransformComponent } from "react-zoom-pan-pinch";
 
-export default function Digitization({ auth }) {
+export default function Digitization({ auth, documentTypes, recentUploads }) {
+    
     // --- STATE ---
+    const [pdfUrl, setPdfUrl] = useState(null);
     const [types, setTypes] = useState([]);
     const [searchTerm, setSearchTerm] = useState('');
     const [searchResults, setSearchResults] = useState([]);
@@ -64,7 +66,6 @@ export default function Digitization({ auth }) {
     // --- SMART FILE HANDLER ---
     const processFile = (selectedFile) => {
         if (selectedFile) {
-            // Updated validation to specifically allow PDF and Images
             if (selectedFile.type !== 'application/pdf' && !selectedFile.type.match('image.*')) {
                 Swal.fire('Invalid File', 'Please upload a PDF or Image (JPG, PNG).', 'warning');
                 return;
@@ -101,6 +102,9 @@ export default function Digitization({ auth }) {
         setRotation(prev => prev + 90);
     };
 
+    // --- ACTIONS ---
+
+    // 1. UPLOAD
     const handleUpload = async (e) => {
         e.preventDefault();
         if(!file || !selectedType || !selectedEmployee) { 
@@ -117,18 +121,51 @@ export default function Digitization({ auth }) {
 
         try {
             Swal.fire({ title: 'Indexing...', didOpen: () => Swal.showLoading() });
-            await axios.post('/upload', formData, { headers: { 'Content-Type': 'multipart/form-data' } });
             
-            Swal.fire({ icon: 'success', title: 'Indexed Successfully!', toast: true, position: 'top-end', showConfirmButton: false, timer: 2000 });
-            
-            // Reset Form
-            setFile(null); setFilePreview(null); setSelectedType(''); setDocDate(''); setNotes(''); setSearchTerm(''); setSelectedEmployee(null);
-            if(fileInputRef.current) fileInputRef.current.value = "";
+            // Using router.post instead of axios to automatically refresh props (recentUploads)
+            router.post('/documents', formData, {
+                forceFormData: true,
+                onSuccess: () => {
+                    Swal.fire({ icon: 'success', title: 'Indexed Successfully!', toast: true, position: 'top-end', showConfirmButton: false, timer: 2000 });
+                    // Reset Form
+                    setFile(null); setFilePreview(null); setSelectedType(''); setDocDate(''); setNotes(''); setSearchTerm(''); setSelectedEmployee(null);
+                    if(fileInputRef.current) fileInputRef.current.value = "";
+                },
+                onError: (errors) => {
+                    Swal.fire({ icon: 'error', title: 'Upload Failed', text: 'Something went wrong.' });
+                }
+            });
 
         } catch (error) { 
             console.error(error); 
-            Swal.fire({ icon: 'error', title: 'Upload Failed', text: error.response?.data?.message || 'Something went wrong.' });
         }
+    };
+
+    // 2. VIEW (NEW FUNCTION)
+    const handleView = (id) => {
+        window.open(route('document.view', id), '_blank');
+    };
+
+    // 3. UNDO / DELETE
+    const handleUndo = (id) => {
+        Swal.fire({
+            title: 'Undo upload?',
+            text: "This file will be permanently deleted.",
+            icon: 'warning',
+            showCancelButton: true,
+            confirmButtonColor: '#d33',
+            cancelButtonColor: '#3085d6',
+            confirmButtonText: 'Yes, delete it!'
+        }).then((result) => {
+            if (result.isConfirmed) {
+                router.delete(route('document.delete', id), {
+                    onSuccess: () => {
+                        Swal.fire({ icon: 'success', title: 'Upload undone', toast: true, position: 'top-end', showConfirmButton: false, timer: 2000 });
+                    },
+                    preserveScroll: true
+                });
+            }
+        });
     };
 
     return (
@@ -154,7 +191,7 @@ export default function Digitization({ auth }) {
                     </div>
 
                     {/* --- MAIN CONTENT --- */}
-                    <div className="flex h-[calc(100vh-240px)] min-h-[500px] bg-gray-100 border-t border-slate-600">
+                    <div className="flex h-[calc(100vh-240px)] min-h-[600px] bg-gray-100 border-t border-slate-600">
                         
                         {/* === LEFT PANEL: VIEWER (With Drag & Drop Support) === */}
                         <div 
@@ -174,10 +211,8 @@ export default function Digitization({ auth }) {
 
                             {/* --- THE SMART VIEWER LOGIC --- */}
                             {filePreview ? (
-                                // CHECK 1: IF PDF, USE IFRAME (Native Browser Viewer)
                                 file.type === 'application/pdf' ? (
                                     <div className="w-full h-full flex flex-col">
-                                        {/* Simple Toolbar for PDF context */}
                                         <div className="bg-slate-800 text-slate-400 text-xs px-3 py-1 flex justify-between">
                                             <span>PDF Preview Mode</span>
                                             <span>Use built-in controls to scroll/zoom</span>
@@ -189,7 +224,6 @@ export default function Digitization({ auth }) {
                                         />
                                     </div>
                                 ) : (
-                                // CHECK 2: IF IMAGE, USE TRANSFORM WRAPPER (Zoom/Rotate)
                                     <TransformWrapper initialScale={1} minScale={0.5} maxScale={4} centerOnInit>
                                         {({ zoomIn, zoomOut, resetTransform }) => (
                                             <>
@@ -213,7 +247,6 @@ export default function Digitization({ auth }) {
                                     </TransformWrapper>
                                 )
                             ) : (
-                                // PLACEHOLDER (No File)
                                 <div className="flex flex-col items-center justify-center h-full text-slate-500 opacity-60">
                                     <div className="text-5xl mb-2">📄</div>
                                     <h2 className="text-lg font-bold text-slate-400">No Document Loaded</h2>
@@ -222,12 +255,14 @@ export default function Digitization({ auth }) {
                             )}
                         </div>
 
-                        {/* === RIGHT PANEL: FORM === */}
+                        {/* === RIGHT PANEL: FORM & RECENT UPLOADS === */}
                         <div className="w-80 md:w-96 bg-white border-l border-gray-200 flex flex-col z-10 shadow-xl">
-                            <div className="p-4 flex-1 overflow-y-auto">
+                            
+                            {/* 1. FORM CONTAINER (FIXED HEIGHT / SCROLLABLE) */}
+                            <div className="p-4 overflow-y-auto border-b-4 border-gray-100" style={{ maxHeight: '60%' }}>
                                 <form onSubmit={handleUpload} className="space-y-4">
                                      
-                                     {/* DRAG & DROP NOTICE INPUT */}
+                                     {/* FILE INPUT */}
                                      <div 
                                         onClick={() => fileInputRef.current.click()}
                                         className="bg-slate-50 p-4 rounded border-2 border-dashed border-slate-300 text-center hover:border-blue-400 hover:bg-blue-50 transition cursor-pointer"
@@ -284,14 +319,81 @@ export default function Digitization({ auth }) {
                                 </form>
                             </div>
                             
-                            {/* FOOTER */}
-                            <div className="p-3 bg-gray-50 border-t border-gray-200 flex gap-2">
+                            {/* BUTTONS (Fixed) */}
+                            <div className="p-3 bg-white border-b border-gray-200 flex gap-2 shadow-sm z-10">
                                 <button type="button" onClick={() => { setFile(null); setFilePreview(null); }} className="flex-1 py-2 border border-gray-300 text-gray-600 text-xs font-bold rounded hover:bg-gray-100">
                                     Clear
                                 </button>
                                 <button type="button" onClick={handleUpload} className="flex-[2] py-2 bg-blue-600 text-white text-xs font-bold rounded hover:bg-blue-700 shadow-sm">
                                     Save Index
                                 </button>
+                            </div>
+
+                            {/* 2. RECENT UPLOADS LIST (Fills Remaining Space) */}
+                            <div className="flex-1 bg-slate-50 overflow-y-auto">
+                                <div className="p-2 bg-slate-100 border-b border-gray-200 sticky top-0 z-10 flex justify-between items-center">
+                                    <h3 className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
+                                        🕒 Recent Uploads
+                                    </h3>
+                                    <span className="bg-white text-slate-500 text-[10px] px-1.5 rounded border">
+                                        {recentUploads ? recentUploads.length : 0}
+                                    </span>
+                                </div>
+
+                                {!recentUploads || recentUploads.length === 0 ? (
+                                    <div className="p-8 text-center opacity-40">
+                                        <div className="text-2xl mb-1">📂</div>
+                                        <p className="text-xs italic">Empty</p>
+                                    </div>
+                                ) : (
+                                    <div className="p-2 space-y-2">
+                                        {recentUploads.map((doc) => (
+                                            <div key={doc.id} className="bg-white p-2 rounded border border-gray-200 shadow-sm flex items-start gap-2 hover:border-blue-300 transition group">
+                                                
+                                                {/* Left Accent */}
+                                                <div className="w-1 self-stretch bg-blue-500 rounded-full"></div>
+
+                                                <div className="min-w-0 flex-1">
+                                                    <p className="text-xs font-bold text-gray-800 truncate">
+                                                        {doc.employee ? `${doc.employee.last_name}, ${doc.employee.first_name}` : 'Unknown'}
+                                                    </p>
+                                                    <p className="text-[10px] font-semibold text-blue-600 truncate">
+                                                        {doc.document_type ? doc.document_type.name : 'Unknown Doc'}
+                                                    </p>
+                                                    <p className="text-[9px] text-gray-400 mt-0.5">
+                                                        {new Date(doc.created_at).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}
+                                                    </p>
+                                                </div>
+
+                                                {/* Action Buttons (Right) */}
+                                                <div className="flex flex-col gap-1">
+                                                    {/* View Button */}
+                                                    <button 
+                                                        onClick={() => handleView(doc.id)}
+                                                        className="p-1 text-blue-400 hover:text-blue-600 hover:bg-blue-50 rounded"
+                                                        title="View File"
+                                                    >
+                                                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" className="w-4 h-4">
+                                                            <path d="M10 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z" />
+                                                            <path fillRule="evenodd" d="M.664 10.59a1.651 1.651 0 0 1 0-1.186A10.004 10.004 0 0 1 10 3c4.257 0 7.893 2.66 9.336 6.41.147.381.146.804 0 1.186A10.004 10.004 0 0 1 10 17c-4.257 0-7.893-2.66-9.336-6.41ZM14 10a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z" clipRule="evenodd" />
+                                                        </svg>
+                                                    </button>
+
+                                                    {/* Undo/Delete Button */}
+                                                    <button 
+                                                        onClick={() => handleUndo(doc.id)}
+                                                        className="p-1 text-gray-300 hover:text-red-500 hover:bg-red-50 rounded"
+                                                        title="Undo Upload"
+                                                    >
+                                                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" className="w-4 h-4">
+                                                            <path fillRule="evenodd" d="M8.75 1A2.75 2.75 0 0 0 6 3.75v.443c-.795.077-1.584.176-2.365.298a.75.75 0 1 0 .23 1.482l.149-.022.841 10.518A2.75 2.75 0 0 0 7.596 19h4.807a2.75 2.75 0 0 0 2.742-2.53l.841-10.52.149.023a.75.75 0 0 0 .23-1.482A41.03 41.03 0 0 0 14 4.193V3.75A2.75 2.75 0 0 0 11.25 1h-2.5ZM10 4c.84 0 1.673.025 2.5.075V3.75c0-.69-.56-1.25-1.25-1.25h-2.5c-.69 0-1.25.56-1.25 1.25v.325C8.327 4.025 9.16 4 10 4ZM8.58 7.72a.75.75 0 0 0-1.5.06l.3 7.5a.75.75 0 1 0 1.5-.06l-.3-7.5Zm4.34.06a.75.75 0 1 0-1.5-.06l-.3 7.5a.75.75 0 1 0 1.5.06l.3-7.5Z" clipRule="evenodd" />
+                                                        </svg>
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
                             </div>
                         </div>
                     </div>
